@@ -1,0 +1,29 @@
+version: "3.8"
+
+services:
+  stripe-service-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: stripe-service-dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - HOST=0.0.0.0
+      - LOG_LEVEL=debug
+    env_file:
+      - .env.development
+    volumes:
+      - ./src:/app/src
+      - ./package.json:/app/package.json
+      - ./tsconfig.json:/app/tsconfig.json
+      - /app/node_modules
+    command: npm run dev
+    networks:
+      - stripe-network
+
+networks:
+  stripe-network:
+    driver: bridge
