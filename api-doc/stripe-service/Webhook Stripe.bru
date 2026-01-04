@@ -1,0 +1,44 @@
+meta {
+  name: Webhook Stripe
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{BASE_URL}}/webhooks/stripe
+  body: json
+  auth: inherit
+}
+
+headers {
+  " stripe-signature": t=1672531200,v1=test_signature_placeholder
+}
+
+body:json {
+  {
+    "id": "evt_1NwADBLuLSRnHKk1KjL3W9pq",
+    "object": "event",
+    "api_version": "2023-10-16",
+    "created": 1672531200,
+    "data": {
+      "object": {
+        "id": "pi_3NvzPBLuLSRnHKk1a9B7zPqr",
+        "object": "payment_intent",
+        "amount": 1000,
+        "amount_received": 1000,
+        "currency": "usd",
+        "status": "succeeded",
+        "customer": "cus_NffifDjLSRnHKk",
+        "metadata": {
+          "order_id": "order_12345"
+        }
+      }
+    },
+    "type": "payment_intent.succeeded"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

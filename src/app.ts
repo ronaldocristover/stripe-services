@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import { validateEnv } from "./config/env.js";
-import { stripePlugin } from "./plugins/stripe.js";
+import stripePlugin from "./plugins/stripe.js";
 import corsPlugin from "./plugins/cors.js";
 import helmetPlugin from "./plugins/helmet.js";
 import sensiblePlugin from "./plugins/sensible.js";

@@ -1,12 +1,6 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import Stripe from "stripe";
-
-interface CreatePaymentIntentBody {
-  amount: number;
-  currency: string;
-  customer_id?: string;
-  metadata?: Record<string, string>;
-}
+import { CreatePaymentIntentBody } from "./schema.js";
 
 export async function createPaymentIntent(
   request: FastifyRequest<{ Body: CreatePaymentIntentBody }>,
@@ -40,7 +34,7 @@ export async function createPaymentIntent(
     });
   } catch (error) {
     request.log.error(error, "Failed to create payment intent");
-    throw fastify.httpErrors.internalServerError("Failed to create payment intent");
+    throw request.server.httpErrors.internalServerError("Failed to create payment intent");
   }
 }
 
@@ -63,6 +57,6 @@ export async function retrievePaymentIntent(
     });
   } catch (error) {
     request.log.error(error, "Failed to retrieve payment intent");
-    throw fastify.httpErrors.notFound("Payment intent not found");
+    throw request.server.httpErrors.notFound("Payment intent not found");
   }
 }

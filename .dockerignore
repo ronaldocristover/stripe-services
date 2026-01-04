@@ -1,19 +1,79 @@
-node_modules
-dist
-npm-debug.log
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
 .env
 .env.*
 !.env.example
-.git
-.gitignore
-README.md
-tests
-coverage
-*.md
-.vscode
-.idea
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# OS files
 .DS_Store
-Dockerfile
-docker-compose.yml
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.history/
+
+# Testing
+tests/
+coverage/
+.nyc_output/
+test-results/
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Documentation (optional - remove if you want docs in image)
+README.md
+*.md
+!package.json
+!package-lock.json
+docs/
+
+# Bruno API Collections (optional - remove if you want in image)
+api-doc/
+
+# Docker files
+Dockerfile*
+docker-compose*.yml
 .dockerignore
-stripe-service-readme.md
+
+# Misc
+.cache/
+.temp/
+tmp/

@@ -1,0 +1,28 @@
+meta {
+  name: Create Payment Intent
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{BASE_URL}}/api/v1/payments/intent
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "amount": 1000,
+    "currency": "usd",
+    "customer_id": "cus_NffifDjLSRnHKk",
+    "metadata": {
+      "order_id": "order_12345",
+      "customer_email": "test@example.com"
+    }
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

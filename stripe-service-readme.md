@@ -70,7 +70,18 @@ stripe-service/
 ├── Dockerfile
 ├── .dockerignore
 ├── docker-compose.yml
-└── README.md
+├── README.md
+└── api-doc/
+    └── stripe-service/
+        ├── bruno.json              # Bruno collection metadata
+        ├── Health Check.bru        # GET /health
+        ├── Ready Check.bru         # GET /ready
+        ├── Create Payment Intent.bru    # POST /api/v1/payments/intent
+        ├── Retreive Payment Intent.bru  # GET /api/v1/payments/intent/:id
+        ├── Webhook Stripe.bru     # POST /webhooks/stripe
+        └── environments/
+            ├── Local.bru           # Local environment variables
+            └── Production.bru      # Production environment variables
 ```
 
 ## Key Files Implementation
@@ -99,6 +110,7 @@ stripe-service/
     "@fastify/env": "^4.3.0",
     "@fastify/raw-body": "^4.3.0",
     "stripe": "^14.9.0",
+    "dotenv": "^17.2.3",
     "pino": "^8.17.0",
     "pino-pretty": "^10.3.0"
   },
@@ -117,7 +129,11 @@ stripe-service/
 ### 2. src/config/env.ts
 
 ```typescript
+import { config } from "dotenv";
 import { z } from "zod";
+
+// Load environment variables from .env file
+config();
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -153,7 +169,7 @@ import { validateEnv } from "./config/env.js";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import sensible from "@fastify/sensible";
-import { stripePlugin } from "./plugins/stripe.js";
+import stripePlugin from "./plugins/stripe.js";
 import routes from "./routes/index.js";
 
 export async function buildApp() {
@@ -424,6 +440,154 @@ API_KEY=your_api_key_for_authentication
 }
 ```
 
+### 12. src/types/fastify.d.ts
+
+```typescript
+import Stripe from "stripe";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    stripe: Stripe;
+    config: {
+      NODE_ENV: string;
+      PORT: string;
+      HOST: string;
+      LOG_LEVEL: string;
+      STRIPE_SECRET_KEY: string;
+      STRIPE_WEBHOOK_SECRET: string;
+      API_KEY?: string;
+    };
+  }
+
+  interface FastifyRequest {
+    rawBody?: Buffer;
+  }
+}
+```
+
+### 13. src/routes/payments/schema.ts
+
+```typescript
+export interface CreatePaymentIntentBody {
+  amount: number;
+  currency: string;
+  customer_id?: string;
+  metadata?: Record<string, string>;
+}
+
+export const createPaymentIntentSchema = {
+  body: {
+    type: "object",
+    required: ["amount", "currency"],
+    properties: {
+      amount: { type: "number", minimum: 0.5 },
+      currency: { type: "string", minLength: 3, maxLength: 3 },
+      customer_id: { type: "string" },
+      metadata: { type: "object", additionalProperties: { type: "string" } },
+    },
+  },
+};
+
+interface RetrievePaymentIntentParams {
+  id: string;
+}
+
+export const retrievePaymentIntentSchema = {
+  params: {
+    type: "object",
+    required: ["id"],
+    properties: {
+      id: { type: "string" },
+    },
+  },
+};
+```
+
+### 14. src/routes/payments/handler.ts
+
+```typescript
+import { FastifyRequest, FastifyReply } from "fastify";
+import Stripe from "stripe";
+import { CreatePaymentIntentBody } from "./schema.js";
+
+export async function createPaymentIntent(
+  request: FastifyRequest<{ Body: CreatePaymentIntentBody }>,
+  reply: FastifyReply
+) {
+  const { amount, currency, customer_id, metadata } = request.body;
+
+  try {
+    const paymentIntentParams: Stripe.PaymentIntentCreateParams = {
+      amount: Math.round(amount * 100), // Convert to cents
+      currency: currency.toLowerCase(),
+      metadata: metadata || {},
+    };
+
+    if (customer_id) {
+      paymentIntentParams.customer = customer_id;
+    }
+
+    const paymentIntent = await request.server.stripe.paymentIntents.create(
+      paymentIntentParams
+    );
+
+    request.log.info({ paymentIntentId: paymentIntent.id }, "Payment intent created");
+
+    return reply.send({
+      id: paymentIntent.id,
+      clientSecret: paymentIntent.client_secret,
+      amount: paymentIntent.amount,
+      currency: paymentIntent.currency,
+      status: paymentIntent.status,
+    });
+  } catch (error) {
+    request.log.error(error, "Failed to create payment intent");
+    throw request.server.httpErrors.internalServerError("Failed to create payment intent");
+  }
+}
+
+export async function retrievePaymentIntent(
+  request: FastifyRequest<{ Params: { id: string } }>,
+  reply: FastifyReply
+) {
+  const { id } = request.params;
+
+  try {
+    const paymentIntent = await request.server.stripe.paymentIntents.retrieve(id);
+
+    return reply.send({
+      id: paymentIntent.id,
+      amount: paymentIntent.amount,
+      currency: paymentIntent.currency,
+      status: paymentIntent.status,
+      metadata: paymentIntent.metadata,
+      created: paymentIntent.created,
+    });
+  } catch (error) {
+    request.log.error(error, "Failed to retrieve payment intent");
+    throw request.server.httpErrors.notFound("Payment intent not found");
+  }
+}
+```
+
+### 15. src/plugins/cors.ts
+
+```typescript
+import fp from "fastify-plugin";
+import cors from "@fastify/cors";
+import { FastifyPluginAsync } from "fastify";
+
+const corsPlugin: FastifyPluginAsync = async (fastify) => {
+  await fastify.register(cors, {
+    origin: fastify.config.NODE_ENV === "production" ? ["https://yourdomain.com"] : true,
+  });
+};
+
+export default fp(corsPlugin, {
+  name: "cors-plugin",
+});
+```
+
 ## Production Considerations
 
 1. **Environment Variables**: Always validate with zod or similar
@@ -435,7 +599,201 @@ API_KEY=your_api_key_for_authentication
 7. **Docker**: Add Dockerfile for containerization
 8. **CI/CD**: Add GitHub Actions or similar
 9. **Monitoring**: Add metrics (Prometheus) and tracing (OpenTelemetry)
-10. **Documentation**: OpenAPI/Swagger for API docs
+10. **API Documentation**: Bruno collections for API testing and documentation (see API Documentation section below)
+
+---
+
+## API Documentation
+
+This project includes API documentation in [Bruno](https://www.usebruno.com/) format (v2.15.1).
+
+### What is Bruno?
+
+Bruno is an open-source, privacy-focused API client that:
+- Stores data locally (no cloud synchronization)
+- Uses plain text markup for API collections
+- Is Git-friendly (version control your API collections)
+- Is fast and lightweight
+- Supports scripting and testing
+
+### Collection Structure
+
+```
+api-doc/
+└── stripe-service/
+    ├── bruno.json                          # Collection metadata
+    ├── Health Check.bru                    # GET /health
+    ├── Ready Check.bru                     # GET /ready
+    ├── Create Payment Intent.bru           # POST /api/v1/payments/intent
+    ├── Retreive Payment Intent.bru         # GET /api/v1/payments/intent/:id
+    ├── Webhook Stripe.bru                  # POST /webhooks/stripe
+    └── environments/
+        ├── Local.bru                       # Local environment (localhost:3000)
+        └── Production.bru                  # Production environment
+```
+
+### Installation
+
+Download Bruno from: https://www.usebruno.com/download/
+
+### Usage
+
+1. Open Bruno application
+2. Click **File → Import → Folder**
+3. Select the `api-doc/stripe-service/` folder
+4. Choose your environment (Local or Production)
+5. Run requests by clicking the **Send** button
+
+### Available Endpoints
+
+#### Health Checks
+- **GET** `/health` - Health check endpoint
+  - Response: `{ status, timestamp, uptime }`
+
+- **GET** `/ready` - Readiness check (tests Stripe connectivity)
+  - Response: `{ status }`
+
+#### Payments
+- **POST** `/api/v1/payments/intent` - Create a payment intent
+  ```json
+  {
+    "amount": 1000,
+    "currency": "usd",
+    "customer_id": "cus_NffifDjLSRnHKk",
+    "metadata": {
+      "order_id": "order_12345",
+      "customer_email": "test@example.com"
+    }
+  }
+  ```
+
+- **GET** `/api/v1/payments/intent/:id` - Retrieve a payment intent
+  - Uses `{{PAYMENT_INTENT_ID}}` variable
+
+#### Webhooks
+- **POST** `/webhooks/stripe` - Stripe webhook handler
+  - Headers: `stripe-signature`
+  - Sample event: `payment_intent.succeeded`
+
+### Environment Variables
+
+The collection uses these environment variables:
+
+| Variable | Local Value | Description |
+|----------|-------------|-------------|
+| `BASE_URL` | `http://localhost:3000` | API base URL |
+| `PAYMENT_INTENT_ID` | `pi_3NvzPBLuLSRnHKk1a9B7zPqr` | Sample payment intent ID |
+
+### Bruno File Format
+
+#### bruno.json (Collection Metadata)
+```json
+{
+  "version": "1",
+  "name": "Stripe Service API",
+  "type": "collection"
+}
+```
+
+#### Environment File (Local.bru)
+```
+vars {
+  BASE_URL: http://localhost:3000
+  PAYMENT_INTENT_ID: "pi_3NvPBLuLSRnHKk1a9B7zPqr"
+}
+```
+
+#### Request File (Health Check.bru)
+```
+meta {
+  name: Health Check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{BASE_URL}}/health
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}
+```
+
+#### Request with Body (Create Payment Intent.bru)
+```
+meta {
+  name: Create Payment Intent
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{BASE_URL}}/api/v1/payments/intent
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "amount": 1000,
+    "currency": "usd",
+    "customer_id": "cus_NffifDjLSRnHKk",
+    "metadata": {
+      "order_id": "order_12345",
+      "customer_email": "test@example.com"
+    }
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+```
+
+### Webhook Testing
+
+For webhook testing with Stripe:
+
+1. **Install Stripe CLI**
+   ```bash
+   # macOS
+   brew install stripe/stripe-cli/stripe
+
+   # Linux
+   curl -s https://packages.stripe.com/api/gpg/key | sudo apt-key add -
+   echo "deb https://packages.stripe.com/stripe-cli-debian-local/ stable main" | sudo tee -a /etc/apt/sources.list.d/stripe.list
+   sudo apt-get update
+   sudo apt-get install stripe
+   ```
+
+2. **Forward webhooks to local server**
+   ```bash
+   stripe listen --forward-to localhost:3000/webhooks/stripe
+   ```
+
+3. **Trigger test events**
+   ```bash
+   stripe trigger payment_intent.succeeded
+   ```
+
+### Tips
+
+- **Run in order**: Execute health checks first, then create payment, then retrieve
+- **Save responses**: Use the "Save Response" feature to debug
+- **Switch environments**: Easy switching between Local and Production
+- **Version control**: All changes are tracked in Git
+- **Export**: Can export to other formats (OpenAPI, Postman) if needed
+
+### Support
+
+For Bruno documentation:
+- Docs: https://docs.usebruno.com/
+- GitHub: https://github.com/usebruno/bruno
+- Discord: https://discord.com/invite/KKZSDAW
 
 ---
 

@@ -1,4 +1,8 @@
+import { config } from "dotenv";
 import { z } from "zod";
+
+// Load environment variables from .env file
+config();
 
 const envSchema = z.object({
   NODE_ENV: z
